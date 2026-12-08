@@ -43,6 +43,10 @@ function normalizePermissions(permissions: AdminPermission[] = []): AdminPermiss
   return permissions.includes("admin.full") ? ["admin.full"] : permissions;
 }
 
+const BUTCHERY_PERMISSIONS: AdminPermission[] = [
+  "pos.manage", "carcassweights.view", "carcassweights.operate", "products.view", "products.manufacture",
+];
+
 const PERMISSION_GROUPS: {
   title: string;
   items: { label: string; value: AdminPermission }[];
@@ -139,11 +143,14 @@ export default function UsersTab({
   onReload: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [creationMode, setCreationMode] = useState<"invite" | "butchery">("invite");
+  const [createdUser, setCreatedUser] = useState<{ email: string } | null>(null);
   const [editingUser, setEditingUser] = useState<AdminUserRecord | null>(null);
   const [form] = Form.useForm<UserForm>();
   const selectedPermissions = Form.useWatch("permissions", form) as AdminPermission[] | undefined;
   const fullAdminSelected = selectedPermissions?.includes("admin.full") ?? false;
 
+  const creatingButcheryUser = !editingUser && creationMode === "butchery";
   const canManageUsers = hasPermission(currentPermissions, "users.manage");
 
   const [saving, setSaving] = useState(false);
@@ -166,15 +173,16 @@ export default function UsersTab({
     } catch { message.error("Could not revoke invitation"); }
   }
 
-  function openCreate() {
+  function openCreate(mode: "invite" | "butchery") {
+    setCreationMode(mode);
     setEditingUser(null);
     form.resetFields();
     form.setFieldsValue({
-      name: "",
+      name: mode === "butchery" ? "Butchery tablet" : "",
       email: "",
       password: "",
       isActive: true,
-      permissions: ["orders.view", "orders.weights.update"],
+      permissions: mode === "butchery" ? [...BUTCHERY_PERMISSIONS] : ["orders.view", "orders.weights.update"],
     });
     setOpen(true);
   }
@@ -193,6 +201,7 @@ export default function UsersTab({
   }
 
   async function saveUser() {
+    if (saving) return;
     const values = await form.validateFields();
     setSaving(true);
     try {
@@ -205,6 +214,16 @@ export default function UsersTab({
           permissions: normalizePermissions(values.permissions),
         });
         message.success("User updated");
+      } else if (creatingButcheryUser) {
+        const { data } = await api.post("/api/admin/users", {
+          name: values.name?.trim() || null,
+          email: values.email.trim(),
+          password: values.password,
+          isActive: true,
+          permissions: normalizePermissions(values.permissions),
+        });
+        setCreatedUser({ email: data.user.email });
+        form.resetFields();
       } else {
         const { data } = await api.post("/api/admin/users/invitations", {
           name: values.name?.trim() || null,
@@ -314,9 +333,10 @@ export default function UsersTab({
       title="Users"
       extra={
         canManageUsers ? (
-          <Button type="primary" onClick={openCreate}>
-            Invite admin
-          </Button>
+          <Space wrap>
+            <Button onClick={() => openCreate("invite")}>Invite admin</Button>
+            <Button type="primary" onClick={() => openCreate("butchery")}>Create butchery user</Button>
+          </Space>
         ) : null
       }
     >
@@ -349,12 +369,22 @@ export default function UsersTab({
         </Space>}
       </Modal>
 
+      <Modal title="Butchery user created" open={!!createdUser} onCancel={() => setCreatedUser(null)}
+        footer={<Button type="primary" onClick={() => setCreatedUser(null)}>Done</Button>}>
+        <Alert type="success" showIcon title="The account is ready to use on the tablet." />
+        <Typography.Paragraph style={{ marginTop: 16 }}>Share the sign-in link and email below, along with the password you entered.</Typography.Paragraph>
+        <Text strong>Sign-in link</Text>
+        <Typography.Paragraph copyable>{new URL("/admin", window.location.origin).href}</Typography.Paragraph>
+        <Text strong>Email</Text>
+        <Typography.Paragraph copyable>{createdUser?.email}</Typography.Paragraph>
+      </Modal>
+
       <Modal
-        title={editingUser ? "Edit User" : "Invite admin"}
+        title={editingUser ? "Edit User" : creatingButcheryUser ? "Create butchery user" : "Invite admin"}
         open={open}
         onCancel={() => setOpen(false)}
         onOk={saveUser}
-        okText={editingUser ? "Save" : "Generate link and code"}
+        okText={editingUser ? "Save" : creatingButcheryUser ? "Create user" : "Generate link and code"}
         confirmLoading={saving}
         width={760}
       >
@@ -374,14 +404,19 @@ export default function UsersTab({
             <Input />
           </Form.Item>
 
-          {editingUser ? <>
-            <Form.Item name="password" label="New password (optional)" rules={[{ min: 12, message: "Minimum 12 characters" }]}><Input.Password autoComplete="new-password" /></Form.Item>
-            <Form.Item name="isActive" label="Account access" valuePropName="checked"><Switch checkedChildren="Active" unCheckedChildren="Blocked" /></Form.Item>
-          </> : <Alert style={{ marginBottom: 16 }} type="info" showIcon title="Generate a link and a separate code. The recipient will choose their own name and password. Both are required to create the account." />}
+          {(editingUser || creatingButcheryUser) && <Form.Item name="password"
+            label={editingUser ? "New password (optional)" : "Password"}
+            rules={[
+              { required: creatingButcheryUser, message: "Enter a password" },
+              { min: 12, message: "Minimum 12 characters" },
+              { validator: (_, value) => !value || new TextEncoder().encode(value).length <= 72 ? Promise.resolve() : Promise.reject(new Error("Maximum 72 bytes")) },
+            ]}><Input.Password autoComplete="new-password" /></Form.Item>}
+          {editingUser ? <Form.Item name="isActive" label="Account access" valuePropName="checked"><Switch checkedChildren="Active" unCheckedChildren="Blocked" /></Form.Item>
+            : <Alert style={{ marginBottom: 16 }} type="info" showIcon title={creatingButcheryUser
+              ? "Creates an active account immediately. Default access: Point of Sale, carcass recording and processing without edit or delete, and Products view / Make Product. Sign in on the tablet at /admin with this email and password."
+              : "Generate a link and a separate code. The recipient will choose their own name and password. Both are required to create the account."} />}
 
-          <Button style={{ marginBottom: 16 }} onClick={() => form.setFieldValue("permissions", [
-            "pos.manage", "carcassweights.view", "carcassweights.operate", "products.view", "products.manufacture",
-          ])}>Use butchery tablet permissions</Button>
+          <Button style={{ marginBottom: 16 }} onClick={() => form.setFieldValue("permissions", [...BUTCHERY_PERMISSIONS])}>Use butchery tablet permissions</Button>
           <Form.Item
             name="permissions"
             label="Permissions"
