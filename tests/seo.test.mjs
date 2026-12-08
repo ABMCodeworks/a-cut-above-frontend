@@ -82,3 +82,16 @@ test("duplicate shop pages canonicalize to home and unknown routes return 404", 
   assert.match(config, /from = "\/\*"\s+to = "\/404.html"\s+status = 404/);
   assert.ok(config.indexOf("acutabovetest.netlify.app") < config.indexOf('from = "/api/*"'));
 });
+
+
+test("startup copy is confined to the no-JavaScript fallback on shop and staff pages", async () => {
+  for (const path of [...publicPages, ...privatePages, "shop", "products"]) {
+    const html = await read(path ? `${path}.html` : "index.html");
+    const root = html.match(/<div id="root">([\s\S]*?)<\/div>/)?.[1];
+    assert.ok(root, `Missing root for ${path || "home"}`);
+    assert.match(root, /^<noscript><main>/, `${path || "home"} exposes startup copy with JavaScript enabled`);
+    assert.match(root, /Enable JavaScript to use online ordering and account features/);
+    assert.match(root, /<\/main><\/noscript>$/);
+    assert.equal(root.replace(/<noscript>[\s\S]*?<\/noscript>/g, "").trim(), "");
+  }
+});

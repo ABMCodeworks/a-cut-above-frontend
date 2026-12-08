@@ -13,9 +13,10 @@ export function seoPlugin(): Plugin {
       if (!template.includes("<!-- SEO_HEAD -->")) throw new Error("Missing SEO head placeholder");
       const render = (path: string) => {
         const page = getPage(path);
-        // Useful public copy and links are available even before the app loads.
+        // Keep fallback content available without JavaScript, without flashing it
+        // while the interactive app starts.
         // Live product stock and prices remain in the app and are never frozen at build time.
-        const fallback = `<main><h1>${escapeHtml(page.heading)}</h1><p>${escapeHtml(page.description)}</p><nav aria-label="Main navigation"><a href="/">Shop</a> · <a href="/about">About us</a> · <a href="/contact">Contact us</a></nav><noscript><p>Enable JavaScript to use online ordering and account features.</p></noscript></main>`;
+        const fallback = `<noscript><main><h1>${escapeHtml(page.heading)}</h1><p>${escapeHtml(page.description)}</p><nav aria-label="Main navigation"><a href="/">Shop</a> · <a href="/about">About us</a> · <a href="/contact">Contact us</a></nav><p>Enable JavaScript to use online ordering and account features.</p></main></noscript>`;
         return template.replace("<!-- SEO_HEAD -->", renderSeoHead(path, allowIndex))
           .replace('<div id="root"></div>', `<div id="root">${fallback}</div>`);
       };
