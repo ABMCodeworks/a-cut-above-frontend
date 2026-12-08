@@ -143,7 +143,7 @@ function deriveDeliveryBannerText(
     const delivery = formatDeliveryDate(
       selectedLocation.nextSchedule.deliveryDate,
     );
-    const cutoff = formatDeliveryDate(selectedLocation.nextSchedule.cutoffDate);
+    const cutoff = new Date(selectedLocation.nextSchedule.cutoffDate).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 
     if (cutoff) {
       return `${selectedLocation.name}: order by ${cutoff} • delivery ${delivery}`;

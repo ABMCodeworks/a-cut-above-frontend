@@ -176,6 +176,7 @@ export type AdminPermission =
   | "packinglists.pdf"
   | "products.view"
   | "products.manage"
+  | "products.manufacture"
   | "categories.view"
   | "categories.manage"
   | "windows.view"
@@ -186,6 +187,7 @@ export type AdminPermission =
   | "users.manage"
   | "carcassweights.view"
   | "carcassweights.manage"
+  | "carcassweights.operate"
   | "content.view"
   | "content.manage"
   | "privacy.view"
@@ -238,8 +240,9 @@ export default function AdminDashboardPage() {
       const res = await api.get("/api/admin/me");
       console.log("/api/admin/me ->", res.data);
       setIsAuthed(true);
-      setMyPermissions(res.data?.user?.permissions || []);
-      return true;
+      const permissions = res.data?.user?.permissions || [];
+      setMyPermissions(permissions);
+      return permissions as AdminPermission[];
     } catch {
       setIsAuthed(false);
       setMyPermissions([]);
@@ -251,21 +254,23 @@ export default function AdminDashboardPage() {
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const ok = await ensureAuth();
-      if (!ok) return;
+      const permissions = await ensureAuth();
+      if (!permissions) return;
+      const can = (needed: AdminPermission) => hasPermission(permissions, needed);
+      const empty = (key: string) => Promise.resolve({ data: { [key]: [] } });
 
       const [pRes, oRes, wRes, cRes, uRes, cwRes, dRes] = await Promise.all([
-        api.get("/api/admin/products"),
-        api.get("/api/admin/orders"),
-        api.get("/api/admin/windows"),
-        api.get("/api/admin/categories"),
-        api.get("/api/admin/users").catch(() => ({ data: { users: [] } })),
-        api
+        can("products.view") ? api.get("/api/admin/products") : empty("products"),
+        can("orders.view") ? api.get("/api/admin/orders") : empty("orders"),
+        can("windows.view") || can("orders.view") ? api.get("/api/admin/windows") : empty("windows"),
+        can("categories.view") || can("products.view") ? api.get("/api/admin/categories") : empty("categories"),
+        can("users.view") ? api.get("/api/admin/users").catch(() => ({ data: { users: [] } })) : empty("users"),
+        can("carcassweights.view") ? api
           .get("/api/admin/carcass-weights")
-          .catch(() => ({ data: { records: [] } })),
-        api
+          .catch(() => ({ data: { records: [] } })) : empty("records"),
+        can("products.manage") ? api
           .get("/api/admin/discount-codes")
-          .catch(() => ({ data: { codes: [] } })),
+          .catch(() => ({ data: { codes: [] } })) : empty("codes"),
       ]);
 
       setProducts(pRes.data.products || []);
@@ -338,7 +343,7 @@ export default function AdminDashboardPage() {
   const canViewCategories = hasPermission(myPermissions, "categories.view");
   const canViewProducts = hasPermission(myPermissions, "products.view");
   const canManageProducts = hasPermission(myPermissions, "products.manage");
-  const canViewWaste = canViewProducts || canManageProducts;
+  const canViewWaste = canManageProducts;
   const canViewDropoffs = hasPermission(myPermissions, "dropoffs.view");
   const canViewWindows = hasPermission(myPermissions, "windows.view");
   const canViewUsers = hasPermission(myPermissions, "users.view");
@@ -537,11 +542,13 @@ export default function AdminDashboardPage() {
                     loading={loading}
                     products={products}
                     categories={categories}
+                    canManage={canManageProducts}
+                    canManufacture={canManageProducts || hasPermission(myPermissions, "products.manufacture")}
                     onReload={loadAll}
                   />
                 ),
               },
-              {
+              ...(canManageProducts ? [{
                 key: "discounts",
                 label: "Discounts",
                 children: (
@@ -552,7 +559,7 @@ export default function AdminDashboardPage() {
                     onReload={loadAll}
                   />
                 ),
-              },
+              }] : []),
             ]
             : []),
 

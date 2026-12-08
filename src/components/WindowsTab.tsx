@@ -3,6 +3,7 @@ import {
   Button,
   Card,
   DatePicker,
+  TimePicker,
   Form,
   Grid,
   Input,
@@ -23,7 +24,9 @@ const { useBreakpoint } = Grid;
 
 type WindowForm = {
   name: string;
-  range: [dayjs.Dayjs, dayjs.Dayjs];
+  startsAt: dayjs.Dayjs;
+  cutoffDate: dayjs.Dayjs;
+  cutoffTime: dayjs.Dayjs;
   isActive: boolean;
   isPermanent: boolean;
 };
@@ -58,7 +61,9 @@ export default function WindowsTab({
     windowForm.resetFields();
     windowForm.setFieldsValue({
       name: "Weekly Orders",
-      range: [dayjs().startOf("day"), dayjs().add(7, "day").endOf("day")],
+      cutoffTime: dayjs().hour(17).minute(0).second(0),
+      startsAt: dayjs().startOf("day"),
+      cutoffDate: dayjs().add(7, "day"),
       isActive: true,
       isPermanent: false,
     });
@@ -70,7 +75,9 @@ export default function WindowsTab({
     windowForm.resetFields();
     windowForm.setFieldsValue({
       name: w.name,
-      range: [dayjs(w.startsAt), dayjs(w.endsAt)],
+      cutoffTime: dayjs(w.endsAt),
+      startsAt: dayjs(w.startsAt),
+      cutoffDate: dayjs(w.endsAt),
       isActive: w.isActive,
       isPermanent: (w as any).isPermanent ?? false,
     });
@@ -80,10 +87,15 @@ export default function WindowsTab({
   async function saveWindow() {
     const values = await windowForm.validateFields();
 
+    const cutoff = values.cutoffDate.hour(values.cutoffTime.hour()).minute(values.cutoffTime.minute()).second(0).millisecond(0);
+    if (!values.isPermanent && !cutoff.isAfter(values.startsAt)) {
+      message.error("The cut-off must be after the start of the ordering window");
+      return;
+    }
     const payload = {
       name: values.name,
-      startsAt: values.range[0].toISOString(),
-      endsAt: values.range[1].toISOString(),
+      startsAt: values.startsAt.toISOString(),
+      endsAt: cutoff.toISOString(),
       isActive: values.isActive,
       isPermanent: values.isPermanent,
     };
@@ -182,7 +194,7 @@ export default function WindowsTab({
 
                 <div>
                   <Text type="secondary" style={{ fontSize: 12 }}>
-                    Ends
+                    Ordering cut-off
                   </Text>
                   <div style={{ fontWeight: 800 }}>
                     {new Date(w.endsAt).toLocaleString()}
@@ -206,7 +218,7 @@ export default function WindowsTab({
         width: 200,
       },
       {
-        title: "Ends",
+        title: "Ordering cut-off",
         dataIndex: "endsAt",
         key: "endsAt",
         render: (v: string) => new Date(v).toLocaleString(),
@@ -314,24 +326,20 @@ export default function WindowsTab({
             <Switch />
           </Form.Item>
 
-          <Form.Item
-            name="range"
-            label="Start / End"
-            rules={[{ required: true }]}
-            help={
-              isPermanent
-                ? "Dates won’t matter while window is marked permanent."
-                : undefined
-            }
-          >
-            <DatePicker.RangePicker
-              showTime
-              style={{ width: "100%" }}
-              disabled={isPermanent}
-              size={isMobile ? "large" : "middle"}
-            />
+          <Form.Item name="startsAt" label="Ordering starts" rules={[{ required: true }]}>
+            <DatePicker showTime={{ format: "HH:mm" }} format="ddd, D MMM YYYY, HH:mm"
+              style={{ width: "100%" }} disabled={isPermanent} size={isMobile ? "large" : "middle"} />
+          </Form.Item>
+          <Form.Item name="cutoffDate" label="Ordering cut-off date" rules={[{ required: true }]}
+            extra={isPermanent ? "Dates and cut-off times do not apply while this window is always open." : undefined}>
+            <DatePicker format="ddd, D MMM YYYY" style={{ width: "100%" }} disabled={isPermanent}
+              size={isMobile ? "large" : "middle"} />
           </Form.Item>
 
+          <Form.Item name="cutoffTime" label="Ordering cut-off time" rules={[{ required: true }]}
+            extra="Ordering closes at this time on the cut-off date. Uses this device’s local time.">
+            <TimePicker format="HH:mm" minuteStep={5} disabled={isPermanent} style={{ width: "100%" }} />
+          </Form.Item>
           <Form.Item name="isActive" label="Active" valuePropName="checked">
             <Switch />
           </Form.Item>

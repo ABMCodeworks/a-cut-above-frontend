@@ -72,6 +72,7 @@ const PERMISSION_GROUPS: {
       items: [
         { label: "View products", value: "products.view" },
         { label: "Manage products", value: "products.manage" },
+        { label: "Make products", value: "products.manufacture" },
       ],
     },
     {
@@ -107,6 +108,7 @@ const PERMISSION_GROUPS: {
       items: [
         { label: "View carcass weights", value: "carcassweights.view" },
         { label: "Manage carcass weights", value: "carcassweights.manage" },
+        { label: "Record and process carcasses (no edit or delete)", value: "carcassweights.operate" },
       ],
     },
     {
@@ -377,6 +379,9 @@ export default function UsersTab({
             <Form.Item name="isActive" label="Account access" valuePropName="checked"><Switch checkedChildren="Active" unCheckedChildren="Blocked" /></Form.Item>
           </> : <Alert style={{ marginBottom: 16 }} type="info" showIcon title="Generate a link and a separate code. The recipient will choose their own name and password. Both are required to create the account." />}
 
+          <Button style={{ marginBottom: 16 }} onClick={() => form.setFieldValue("permissions", [
+            "pos.manage", "carcassweights.view", "carcassweights.operate", "products.view", "products.manufacture",
+          ])}>Use butchery tablet permissions</Button>
           <Form.Item
             name="permissions"
             label="Permissions"

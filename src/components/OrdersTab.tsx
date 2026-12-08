@@ -716,23 +716,10 @@ function OrderTable({
                   onClick={() => onDownloadDeliveryNote(row)}
                 />
               </Tooltip>
-              <Popconfirm
-                title="Delete this order?"
-                description="This permanently removes the order and cannot be undone."
-                onConfirm={() => onDelete(row.id, row.orderNo)}
-                okText="Delete"
-                okButtonProps={{ danger: true }}
-              >
-                <Tooltip title="Delete order">
-                  <Button
-                    aria-label="Delete order"
-                    disabled={!!row.posRequestId}
-                    danger
-                    size="small"
-                    icon={<DeleteOutlined />}
-                  />
-                </Tooltip>
-              </Popconfirm>
+              <Tooltip title="Delete order">
+                <Button aria-label="Delete order" disabled={!!row.posRequestId} danger size="small"
+                  icon={<DeleteOutlined />} onClick={() => onDelete(row.id, row.orderNo)} />
+              </Tooltip>
             </Space>
           ),
         },
@@ -936,6 +923,12 @@ export default function OrdersTab({
   const isMobile = !screens.md;
 
   const canReversePos = Boolean(_permissions?.some(permission => permission === "admin.full" || permission === "pos.manage"));
+  const [deletingOrder, setDeletingOrder] = useState<{
+    id: string; orderNo: string; expectedUpdatedAt: string; noStockReturnReason?: string | null;
+    items: { id: string; productId: string; name: string; qty: number; stockQty: number; canReturn: boolean }[];
+  } | null>(null);
+  const [returnItemIds, setReturnItemIds] = useState<string[]>([]);
+  const [deleting, setDeleting] = useState(false);
   const [reversingOrder, setReversingOrder] = useState<AdminOrder | null>(null);
   const [reversalReason, setReversalReason] = useState("");
   const [savingReversal, setSavingReversal] = useState(false);
@@ -1401,9 +1394,27 @@ export default function OrdersTab({
     }
   }
 
-  async function handleDelete(orderId: string, orderNo: string) {
+  async function handleDelete(orderId: string, orderNo: string, previousSelection?: string[]) {
     try {
-      await api.delete(`/api/admin/orders/${orderId}`);
+      const { data } = await api.get(`/api/admin/orders/${orderId}/deletion-preview`);
+      setDeletingOrder({ ...data, id: orderId, orderNo });
+      setReturnItemIds(data.items.filter((item: any) => item.canReturn && (!previousSelection || previousSelection.includes(item.id))).map((item: any) => item.id));
+    } catch (error: any) {
+      message.error(error?.response?.data?.error || "Could not load stock returns");
+    }
+  }
+
+  async function confirmDelete() {
+    if (!deletingOrder || deleting) return;
+    const { id: orderId, orderNo } = deletingOrder;
+    setDeleting(true);
+    try {
+      await api.delete(`/api/admin/orders/${orderId}`, { data: {
+        returnItemIds,
+        expectedUpdatedAt: deletingOrder.expectedUpdatedAt,
+        expectedStock: Object.fromEntries(deletingOrder.items.map(item => [item.productId, item.stockQty])),
+      } });
+      setDeletingOrder(null);
 
       message.success(`Order ${orderNo} deleted`);
 
@@ -1422,7 +1433,8 @@ export default function OrdersTab({
       onReload();
     } catch (e: any) {
       message.error(e?.response?.data?.error || "Failed to delete order");
-    }
+      if (e?.response?.status === 409) await handleDelete(orderId, orderNo, returnItemIds);
+    } finally { setDeleting(false); }
   }
 
   function downloadDeliveryNote(order: AdminOrder) {
@@ -3017,6 +3029,23 @@ export default function OrdersTab({
         </div>
       </Drawer>
 
+      <Modal title={`Delete order ${deletingOrder?.orderNo || ""}?`} open={!!deletingOrder}
+        onCancel={() => { if (!deleting) setDeletingOrder(null); }} onOk={confirmDelete}
+        okText="Delete order" okButtonProps={{ danger: true }} confirmLoading={deleting} width={720}>
+        <p>This permanently deletes the order. {deletingOrder?.noStockReturnReason || "Return these items to stock? Uncheck any items you do not want returned."}</p>
+        <Table rowKey="id" size="small" pagination={false} dataSource={deletingOrder?.items || []}
+          scroll={{ x: 540 }} columns={[
+            { title: "Return", render: (_: unknown, item: NonNullable<typeof deletingOrder>["items"][number]) =>
+              <Checkbox disabled={!item.canReturn || deleting} checked={returnItemIds.includes(item.id)}
+                onChange={event => setReturnItemIds(ids => event.target.checked ? [...ids, item.id] : ids.filter(id => id !== item.id))} /> },
+            { title: "Item", dataIndex: "name" },
+            { title: "Packs", dataIndex: "qty" },
+            { title: "Current stock", dataIndex: "stockQty" },
+            { title: "New stock", render: (_: unknown, item: NonNullable<typeof deletingOrder>["items"][number]) => item.stockQty +
+              (deletingOrder?.items || []).filter(row => row.productId === item.productId && returnItemIds.includes(row.id)).reduce((sum, row) => sum + row.qty, 0) },
+          ]} />
+        {!deletingOrder?.noStockReturnReason && deletingOrder?.items.some(item => !item.canReturn) && <p>Delivered items and items without reserved stock cannot be returned through order deletion.</p>}
+      </Modal>
       <Modal
         title={
           packingOrder ? `Pack Order — ${packingOrder.orderNo}` : "Pack Order"

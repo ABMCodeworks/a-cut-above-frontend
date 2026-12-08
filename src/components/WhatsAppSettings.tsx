@@ -21,7 +21,8 @@ export default function WhatsAppSettings({ canManage }: { canManage: boolean }) 
   const [saved, setSaved] = useState<Settings | null>(null);
   const [results, setResults] = useState<Partial<Record<MessageType, Result>>>({});
   const current = Form.useWatch([], form);
-  const dirty = !saved || Object.keys(saved).some(key => current?.[key] !== saved[key as keyof Settings]);
+  const settingKeys = ["from", "receivedSid", "packedSid", "deliveredSid"] as const satisfies readonly (keyof Settings)[];
+  const dirty = !saved || settingKeys.some(key => current?.[key] !== saved[key]);
   async function load() {
     setLoading(true); setError("");
     try {
@@ -43,7 +44,7 @@ export default function WhatsAppSettings({ canManage }: { canManage: boolean }) 
   }
   async function test(type: MessageType) {
     let values;
-    try { values = await testForm.validateFields(type === "received" ? ["to"] : undefined); } catch { return; }
+    try { values = await testForm.validateFields(type === "received" ? ["to"] : ["to", "firstName", "surname", "orderNo", type === "packed" ? "total" : "deliveryAddress"]); } catch { return; }
     setTesting(type);
     setResults(previous => ({ ...previous, [type]: undefined }));
     try {
@@ -70,17 +71,18 @@ export default function WhatsAppSettings({ canManage }: { canManage: boolean }) 
       <Form form={form} layout="vertical" onFinish={save} disabled={!canManage || saving || Boolean(testing)}>
         <Form.Item name="from" label="WhatsApp sender number" rules={phoneRules}><Input placeholder="+263790246005" /></Form.Item>
         {types.map(({ key, label }) => <Form.Item key={key} name={`${key}Sid`} label={`${label} — Content SID`} rules={[{ pattern: /^(HX[0-9a-fA-F]{32})?$/, message: "Enter a Content SID: HX followed by 32 hexadecimal characters" }]}><Input placeholder="HX…" /></Form.Item>)}
-        <Typography.Paragraph type="secondary">The order received template has no variables. For packed and delivered templates, use {'{{1}}'} = first name, {'{{2}}'} = surname, {'{{3}}'} = order number, and {'{{4}}'} = total for the packed message. Put a space between the name placeholders: {'Hi {{1}} {{2}},'}. Each message requires its saved, approved Content SID. No plain-text fallback is sent.</Typography.Paragraph>
+        <Typography.Paragraph type="secondary">The order received template has no variables. For packed and delivered templates, use {'{{1}}'} = first name, {'{{2}}'} = surname, {'{{3}}'} = order number, and {'{{4}}'} = total for the packed message or delivery address for the delivered message. Put a space between the name placeholders: {'Hi {{1}} {{2}},'}. Each message requires its saved, approved Content SID. No plain-text fallback is sent.</Typography.Paragraph>
         {canManage && <Button type="primary" htmlType="submit" loading={saving}>Save WhatsApp settings</Button>}
       </Form>
       {canManage ? <Collapse style={{ marginTop: 16 }} items={[{ key: "tests", label: "Test order WhatsApp messages", children: <>
-        <Form form={testForm} layout="vertical" initialValues={{ firstName: "John", surname: "Doe", orderNo: "TEST-1001", total: 45 }} disabled={saving || Boolean(testing)}>
-          <Typography.Paragraph type="secondary">Save settings before testing. Received only needs a recipient; packed and delivered use the sample order. Tests do not change orders.</Typography.Paragraph>
+        <Form form={testForm} layout="vertical" initialValues={{ firstName: "John", surname: "Doe", orderNo: "TEST-1001", total: 45, deliveryAddress: "12 Example Road, Harare" }} disabled={saving || Boolean(testing)}>
+          <Typography.Paragraph type="secondary">Save settings before testing. Received only needs a recipient; packed uses the sample order and total; delivered uses the sample order and delivery address. Tests do not change orders.</Typography.Paragraph>
           <Row gutter={12}>
             <Col xs={24} sm={12}><Form.Item name="to" label="Test recipient" rules={phoneRules}><Input placeholder="+263…" /></Form.Item></Col>
             <Col xs={24} sm={12}><Form.Item name="orderNo" label="Order number" rules={[{ required: true, whitespace: true }, { max: 100 }]}><Input maxLength={100} /></Form.Item></Col>
             <Col xs={12} sm={8}><Form.Item name="firstName" label="First name" rules={[{ required: true, whitespace: true }, { max: 100 }]}><Input maxLength={100} /></Form.Item></Col>
             <Col xs={12} sm={8}><Form.Item name="surname" label="Surname" rules={[{ required: true, whitespace: true }, { max: 100 }]}><Input maxLength={100} /></Form.Item></Col>
+            <Col xs={24}><Form.Item name="deliveryAddress" label="Delivery address (delivered only)" rules={[{ required: true, whitespace: true }, { max: 1000 }]}><Input.TextArea rows={2} maxLength={1000} /></Form.Item></Col>
             <Col xs={24} sm={8}><Form.Item name="total" label="Total (USD, packed only)" rules={[{ required: true }]}><InputNumber min={0} max={1000000} precision={2} style={{ width: "100%" }} /></Form.Item></Col>
           </Row>
         </Form>

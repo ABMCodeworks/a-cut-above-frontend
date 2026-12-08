@@ -6,6 +6,7 @@ import {
   Card,
   Checkbox,
   DatePicker,
+  TimePicker,
   Drawer,
   Form,
   Grid,
@@ -59,6 +60,7 @@ type LocationFormValues = {
 
 type ScheduleFormValues = {
   cutoffDate: dayjs.Dayjs;
+  cutoffTime: dayjs.Dayjs;
   deliveryDate: dayjs.Dayjs;
 };
 
@@ -90,7 +92,7 @@ function ScheduleList({
 
   function openExtend(schedule: DeliverySchedule) {
     extendForm.resetFields();
-    extendForm.setFieldsValue({ cutoffDate: dayjs(schedule.cutoffDate), deliveryDate: dayjs(schedule.deliveryDate) });
+    extendForm.setFieldsValue({ cutoffDate: dayjs(schedule.cutoffDate), cutoffTime: dayjs(schedule.cutoffDate), deliveryDate: dayjs(schedule.deliveryDate) });
     setExtending(schedule);
   }
 
@@ -100,7 +102,7 @@ function ScheduleList({
     setExtendingSaving(true);
     try {
       await api.patch(`/api/admin/delivery-schedules/${extending.id}/extend`, {
-        cutoffDate: values.cutoffDate.toISOString(),
+        cutoffDate: values.cutoffDate.hour(values.cutoffTime.hour()).minute(values.cutoffTime.minute()).second(0).millisecond(0).toISOString(),
         deliveryDate: values.deliveryDate.toISOString(),
         expectedCutoffDate: extending.cutoffDate,
         expectedDeliveryDate: extending.deliveryDate,
@@ -142,7 +144,7 @@ function ScheduleList({
     setSaving(true);
     try {
       await api.post(`/api/admin/dropoff-locations/${location.id}/schedules`, {
-        cutoffDate: values.cutoffDate.toISOString(),
+        cutoffDate: values.cutoffDate.hour(values.cutoffTime.hour()).minute(values.cutoffTime.minute()).second(0).millisecond(0).toISOString(),
         deliveryDate: values.deliveryDate.toISOString(),
       });
       message.success("Schedule added");
@@ -249,22 +251,29 @@ function ScheduleList({
           Choose a later cut-off to keep accepting orders. Existing orders stay on this schedule.
         </Typography.Paragraph>
         <Form form={extendForm} layout="vertical" disabled={extendingSaving}>
-          <Form.Item name="cutoffDate" label="New ordering cut-off" rules={[
+          <Form.Item name="cutoffDate" label="New ordering cut-off date" dependencies={["cutoffTime"]} rules={[
             { required: true, message: "Select the new cut-off" },
             { validator: async (_, value) => {
-              if (value && (!value.isAfter(dayjs()) || !value.isAfter(dayjs(extending?.cutoffDate)))) {
+              const time = extendForm.getFieldValue("cutoffTime");
+              const cutoff = value && time ? value.hour(time.hour()).minute(time.minute()).second(0) : value;
+              if (cutoff && (!cutoff.isAfter(dayjs()) || !cutoff.isAfter(dayjs(extending?.cutoffDate)))) {
                 throw new Error("Choose a future time later than the current cut-off");
               }
             } },
           ]}>
-            <DatePicker showTime={{ format: "HH:mm" }} format="ddd, D MMM YYYY, HH:mm" style={{ width: "100%" }} disabledDate={date => date.isBefore(dayjs(), "day")} />
+            <DatePicker format="ddd, D MMM YYYY" style={{ width: "100%" }} disabledDate={date => date.isBefore(dayjs(), "day")} />
           </Form.Item>
-          <Form.Item name="deliveryDate" label="Delivery date" dependencies={["cutoffDate"]}
+          <Form.Item name="cutoffTime" label="Cut-off time" rules={[{ required: true, message: "Select a cut-off time" }]}>
+            <TimePicker format="HH:mm" minuteStep={5} style={{ width: "100%" }} />
+          </Form.Item>
+          <Form.Item name="deliveryDate" label="Delivery date" dependencies={["cutoffDate", "cutoffTime"]}
             extra="Keep the delivery date or move it later. Changes apply to every order on this schedule."
             rules={[
               { required: true, message: "Select the delivery date" },
               { validator: async (_, value) => {
-                const cutoff = extendForm.getFieldValue("cutoffDate");
+                const date = extendForm.getFieldValue("cutoffDate");
+                const time = extendForm.getFieldValue("cutoffTime");
+                const cutoff = date && time ? date.hour(time.hour()).minute(time.minute()).second(0) : date;
                 if (value && ((cutoff && value.isBefore(cutoff)) || value.isBefore(dayjs(extending?.deliveryDate)))) {
                   throw new Error("Delivery must be on or after the new cut-off and cannot move earlier");
                 }
@@ -312,24 +321,29 @@ function ScheduleList({
                 style={{ marginBottom: 8 }}
               >
                 <DatePicker
-                  showTime={{ format: "HH:mm" }}
-                  format="ddd, D MMM YYYY, HH:mm"
+                  format="ddd, D MMM YYYY"
                   style={{ width: "100%" }}
-                  placeholder="Select cut-off date and time"
+                  placeholder="Select cut-off date"
                   disabledDate={(c) => c && c.isBefore(dayjs().startOf("day"))}
                 />
               </Form.Item>
 
+              <Form.Item name="cutoffTime" label="Cut-off time" rules={[{ required: true, message: "Select a cut-off time" }]}>
+                <TimePicker format="HH:mm" minuteStep={5} style={{ width: "100%" }} />
+              </Form.Item>
               <Form.Item
                 name="deliveryDate"
                 label="Delivery date"
+                dependencies={["cutoffDate", "cutoffTime"]}
                 rules={[
                   { required: true, message: "Required" },
                   {
                     validator: async (_, value) => {
                       if (!value) return;
-                      const cutoff = addForm.getFieldValue("cutoffDate");
-                      if (cutoff && value.isBefore(cutoff, "day")) {
+                      const date = addForm.getFieldValue("cutoffDate");
+                      const time = addForm.getFieldValue("cutoffTime");
+                      const cutoff = date && time ? date.hour(time.hour()).minute(time.minute()).second(0) : date;
+                      if (cutoff && value.isBefore(cutoff)) {
                         throw new Error("Must be on or after cut-off");
                       }
                     },

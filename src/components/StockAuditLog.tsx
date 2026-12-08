@@ -45,8 +45,8 @@ export default function StockAuditLog() {
     <Modal title="Stock audit logs" open={open} onCancel={() => setOpen(false)} footer={null} width={1400}>
       <Space wrap style={{ marginBottom: 16 }}><Typography.Text type="secondary">Stock movements and order quantity changes, newest first. Expand a row for record IDs and weight balances. Older entries may have no reason or order details.</Typography.Text><Button loading={loading} onClick={() => load(1)}>Refresh</Button></Space>
       <Input.Search
-        aria-label="Search stock audit logs by product name"
-        placeholder="Search by product name"
+        aria-label="Search stock audit logs by product name or order number"
+        placeholder="Search by product name or order number"
         allowClear enterButton="Search" maxLength={200} value={searchInput}
         onChange={event => setSearchInput(event.target.value)}
         onSearch={value => { const query = value.trim(); setSearch(query); void load(1, query); }}
@@ -55,7 +55,7 @@ export default function StockAuditLog() {
       {error && <Alert type="error" showIcon title="Could not load stock audit logs" action={<Button onClick={() => load(page)}>Retry</Button>} />}
       <Table<Log>
         rowKey="id" loading={loading} dataSource={error ? [] : logs}
-        locale={{ emptyText: search ? "No audit entries found for this product search." : "No stock audit entries recorded yet." }}
+        locale={{ emptyText: search ? "No audit entries found for this product or order number." : "No stock audit entries recorded yet." }}
         scroll={{ x: 1500 }} pagination={{ current: page, total: count, pageSize: 50, showSizeChanger: false, onChange: next => { void load(next); } }}
         expandable={{ expandedRowRender: log => <div style={{ display: "grid", gap: 8, overflowWrap: "anywhere" }}>
           <div><strong>Event:</strong> {log.operation === "ORDER_CHANGE" ? "Order change — no stock movement" : log.operation}</div>

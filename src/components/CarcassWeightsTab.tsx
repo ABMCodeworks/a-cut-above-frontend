@@ -399,7 +399,8 @@ export default function CarcassWeightsTab({
   permissions: AdminPermission[];
   onReload: () => void;
 }) {
-  const canManage = hasPermission(permissions, "carcassweights.manage");
+  const canEdit = hasPermission(permissions, "carcassweights.manage");
+  const canManage = canEdit || hasPermission(permissions, "carcassweights.operate");
   const [wetForm] = Form.useForm<WetForm>();
   const [dryForm] = Form.useForm<DryForm>();
   const [processingForm] = Form.useForm<ProcessingForm>();
@@ -1018,15 +1019,15 @@ export default function CarcassWeightsTab({
       render: (_: unknown, record: CarcassBatchRecord) => canManage ? (
         <div className="aca-carcass-actions">
           <Button className="aca-carcass-actions__primary" type="primary" onClick={() => openProcessing(record)}>Process Products</Button>
-          {(kindOf(record.meatCategory) === "beef" || kindOf(record.meatCategory) === "lamb" || kindOf(record.meatCategory) === "carcass") ? <Button onClick={() => openDry(record)}>Dry Weights</Button> : null}
+          {(canEdit || dryTotal(record) <= 0) && (kindOf(record.meatCategory) === "beef" || kindOf(record.meatCategory) === "lamb" || kindOf(record.meatCategory) === "carcass") ? <Button onClick={() => openDry(record)}>Dry Weights</Button> : null}
           {kindOf(record.meatCategory) === "beef" ? <Button onClick={() => openSale(record)}>Sell Whole Quarter</Button> : null}
           <Button onClick={() => setCompleted(record)}>{record.completedAt ? "Reopen Carcass" : "Mark Complete"}</Button>
-          <Button onClick={() => openEdit(record)}>Edit</Button>
-          <Popconfirm title="Delete this record?" onConfirm={() => deleteRecord(record.id)} okButtonProps={{ danger: true }}><Button danger>Delete</Button></Popconfirm>
+          {canEdit && <Button onClick={() => openEdit(record)}>Edit</Button>}
+          {canEdit && <Popconfirm title="Delete this record?" onConfirm={() => deleteRecord(record.id)} okButtonProps={{ danger: true }}><Button danger>Delete</Button></Popconfirm>}
         </div>
       ) : null,
     },
-  ], [canManage, records]);
+  ], [canManage, canEdit, records]);
 
   const tagQuery = tagSearch.trim().toLowerCase();
   const matchingRecords = records.filter(record => record.animalId.toLowerCase().includes(tagQuery));
@@ -1097,13 +1098,13 @@ export default function CarcassWeightsTab({
                   { title: "Source weight", dataIndex: "inputWeightKg", render: kg },
                   { title: "Products", render: (_: unknown, batch: ProcessingBatch) => <Space wrap align="start">{(batch.outputs || []).map((output) => output.product?.isForProcessing && !output.stockTracked ? <div className="aca-processing-output" key={output.id}>
                     <Tag color={output.wholeSale ? "green" : "orange"}>{output.product?.name}: {output.wholeSale ? `${kg(output.wholeSale.weightKg)} sold whole` : `${kg(availableOutputWeight(output))} of ${kg(output.totalWeightKg)} available`}</Tag>
-                    {output.wholeSale ? <Space size={4} wrap><Text type="secondary">Sold {dayjs(output.wholeSale.soldAt).format("D MMM YYYY")}{output.wholeSale.buyer ? ` to ${output.wholeSale.buyer}` : ""}</Text>{canManage ? <Popconfirm title="Remove this whole-product sale?" onConfirm={() => reverseProcessingOutputSale(output.wholeSale!.id)}><Button size="small" danger>Remove Sale</Button></Popconfirm> : null}</Space> : canManage && availableOutputWeight(output) > 0.005 ? <Space size={4} wrap><Button size="small" type="primary" onClick={() => openProcessFurther(record, output)}>Process Further</Button><Button size="small" onClick={() => openProcessingOutputSale(record, output)}>Sell Whole</Button></Space> : null}
+                    {output.wholeSale ? <Space size={4} wrap><Text type="secondary">Sold {dayjs(output.wholeSale.soldAt).format("D MMM YYYY")}{output.wholeSale.buyer ? ` to ${output.wholeSale.buyer}` : ""}</Text>{canEdit ? <Popconfirm title="Remove this whole-product sale?" onConfirm={() => reverseProcessingOutputSale(output.wholeSale!.id)}><Button size="small" danger>Remove Sale</Button></Popconfirm> : null}</Space> : canManage && availableOutputWeight(output) > 0.005 ? <Space size={4} wrap><Button size="small" type="primary" onClick={() => openProcessFurther(record, output)}>Process Further</Button><Button size="small" onClick={() => openProcessingOutputSale(record, output)}>Sell Whole</Button></Space> : null}
                   </div> : <Tag key={output.id}>{output.product?.name}: {output.packetCount} packs / {kg(output.totalWeightKg)}</Tag>)}</Space> },
                   { title: "% loss", render: (_: unknown, batch: ProcessingBatch) => {
                     const loss = cumulativeProcessingLoss(record, batch);
                     return <Tag color={Math.abs(loss || 0) > 0.01 ? "red" : "green"}>{pctText(loss)}</Tag>;
                   } },
-                  { title: "", render: (_: unknown, batch: ProcessingBatch) => canManage ? <Space size={6}><Button size="small" onClick={() => openEditProcessing(record, batch)}>Edit</Button><Popconfirm title="Reverse processing and remove its stock?" onConfirm={() => reverseProcessing(batch.id)}><Button danger size="small">Reverse</Button></Popconfirm></Space> : null },
+                  { title: "", render: (_: unknown, batch: ProcessingBatch) => canEdit ? <Space size={6}><Button size="small" onClick={() => openEditProcessing(record, batch)}>Edit</Button><Popconfirm title="Reverse processing and remove its stock?" onConfirm={() => reverseProcessing(batch.id)}><Button danger size="small">Reverse</Button></Popconfirm></Space> : null },
                 ]} /></div>
 
                 {kind === "beef" ? <div><Text strong>Whole Quarter Sales (not shop stock)</Text><Table size="small" pagination={false} rowKey="id" dataSource={record.quarterSales || []} locale={{ emptyText: "No whole quarters sold" }} columns={[
@@ -1112,7 +1113,7 @@ export default function CarcassWeightsTab({
                   { title: "Sold", dataIndex: "soldAt", render: (value: string) => dayjs(value).format("D MMM YYYY") },
                   { title: "Buyer", dataIndex: "buyer", render: (value: string) => value || "—" },
                   { title: "Price", dataIndex: "salePrice", render: (value: unknown) => value === null || value === undefined ? "—" : `$${n(value).toFixed(2)}` },
-                  { title: "", render: (_: unknown, sale: QuarterSale) => canManage ? <Popconfirm title="Remove this sale record?" onConfirm={() => reverseSale(sale.id)}><Button danger size="small">Remove</Button></Popconfirm> : null },
+                  { title: "", render: (_: unknown, sale: QuarterSale) => canEdit ? <Popconfirm title="Remove this sale record?" onConfirm={() => reverseSale(sale.id)}><Button danger size="small">Remove</Button></Popconfirm> : null },
                 ]} /></div> : null}
               </div>
             );

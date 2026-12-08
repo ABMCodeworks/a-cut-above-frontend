@@ -135,7 +135,11 @@ export default function ProductsTab({
   products,
   categories,
   onReload,
+  canManage = false,
+  canManufacture = false,
 }: {
+  canManage?: boolean;
+  canManufacture?: boolean;
   loading: boolean;
   products: AdminProduct[];
   categories: AdminCategory[];
@@ -928,7 +932,7 @@ export default function ProductsTab({
             checkedChildren="Hidden"
             unCheckedChildren="Shown"
             loading={visibilityUpdatingIds.includes(p.id)}
-            disabled={!p.isActive}
+            disabled={!canManage || !p.isActive}
             onChange={(checked) => setProductShopVisibility(p, checked)}
           />
         ),
@@ -938,7 +942,7 @@ export default function ProductsTab({
       key: "actions",
       width: 80,
       align: "right" as const,
-      render: (_: any, p: AdminProduct) => (
+      render: (_: any, p: AdminProduct) => canManage ? (
         <Dropdown
           menu={{ items: getActionMenuItems(p) }}
           trigger={["click"]}
@@ -949,7 +953,7 @@ export default function ProductsTab({
             icon={<MoreOutlined style={{ fontSize: 18 }} />}
           />
         </Dropdown>
-      ),
+      ) : null,
     },
   ] as any[];
 
@@ -1033,10 +1037,10 @@ export default function ProductsTab({
           />
           {!showArchived && (
             <>
-              <Button onClick={openManufactureModal}>Make Product</Button>
-              <Button type="primary" onClick={openCreateProduct}>
+              {canManufacture && <Button onClick={openManufactureModal}>Make Product</Button>}
+              {canManage && <Button type="primary" onClick={openCreateProduct}>
                 New Product
-              </Button>
+              </Button>}
             </>
           )}
         </Space>

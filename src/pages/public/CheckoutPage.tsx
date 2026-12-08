@@ -580,7 +580,7 @@ export default function CheckoutPage() {
                 <span>
                   <b>{selectedDropoff.name}</b>
                   <span> • Cut-off: </span>
-                  <b>{deliveryInfo.cutoff!.toLocaleDateString()}</b>
+                  <b>{deliveryInfo.cutoff!.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</b>
                   <span> • Delivery: </span>
                   <b>{deliveryInfo.nextDelivery!.toLocaleDateString()}</b>
                 </span>

@@ -8,7 +8,7 @@ import { createSaleReference } from "../lib/saleReference";
 const { Text, Paragraph } = Typography;
 type Product = {
   id: string; name: string; unit: string; retailPrice: number | string;
-  stockQty: number; avgWeightG?: number | null; posPartialWeightKg: number | string; processingStockWeightKg: number | string;
+  weightOnly: boolean; stockQty: number; avgWeightG?: number | null; posPartialWeightKg: number | string; processingStockWeightKg: number | string;
   isForProcessing: boolean; isActive: boolean; isHiddenFromShop: boolean;
   category?: { name: string } | null;
 };
@@ -25,7 +25,8 @@ const lineValue = (line: Line, p: Product, orderPercent = 0) => {
   return round(afterProduct - round(afterProduct * orderPercent / 100));
 };
 const availableKg = (p: Product) => p.isForProcessing ? Number(p.processingStockWeightKg) : Number(Math.max(0, p.stockQty * Number(p.avgWeightG || 0) / 1000 - Number(p.posPartialWeightKg || 0)).toFixed(6));
-const stockLabel = (p: Product) => `${p.stockQty} packs${p.isForProcessing ? ` · ${availableKg(p).toFixed(3)} kg` : weighed(p) && p.avgWeightG ? ` · approx. ${availableKg(p).toFixed(3)} kg` : ""}`;
+const availablePacks = (p: Product) => Math.max(0, p.stockQty - (Number(p.posPartialWeightKg) > 0 ? 1 : 0));
+const stockLabel = (p: Product) => p.weightOnly ? `${availableKg(p).toFixed(3)} kg` : `${availablePacks(p)} complete packs${p.isForProcessing ? ` · ${availableKg(p).toFixed(3)} kg` : weighed(p) && p.avgWeightG ? ` · approx. ${availableKg(p).toFixed(3)} kg` : ""}`;
 const money = (n: number | string) => `$${Number(n).toFixed(2)}`;
 
 export default function PointOfSaleTab({ onCompleted, apiPath = "/api/admin/pos", onSessionExpired }: { onCompleted: () => void; apiPath?: string; onSessionExpired?: () => void }) {
@@ -49,12 +50,11 @@ export default function PointOfSaleTab({ onCompleted, apiPath = "/api/admin/pos"
   }, 0) / 100;
   const issue = (line: Line, product: Product) => {
     if (!Number.isFinite(line.discountPercent) || line.discountPercent < 0 || line.discountPercent > 100) return "Enter a discount between 0 and 100%.";
-    if (line.qty !== null && (!Number.isInteger(line.qty) || line.qty < (product.isForProcessing ? 0 : 1) || line.qty > product.stockQty)) return "Check packs against available stock.";
+    if (!product.weightOnly && (line.qty === null || !Number.isInteger(line.qty) || line.qty < 1 || line.qty > availablePacks(product))) return "Enter the number of complete packs sold, within available stock.";
     if (weighed(product)) {
-      if (line.qty === null && !product.isForProcessing && !product.avgWeightG) return "Enter the number of packs sold, or set an average pack weight in Products.";
       if (!line.weightKg || !Number.isFinite(line.weightKg) || line.weightKg <= 0 || line.weightKg > 999999) return "Enter the total weight sold in kg.";
-      if ((product.isForProcessing || line.qty === null) && line.weightKg > availableKg(product)) return "Check kg against available stock.";
-    } else if (line.qty === null || !Number.isInteger(line.qty) || line.qty < 1 || line.qty > product.stockQty) return "Check packs against available stock.";
+      if ((product.weightOnly || product.isForProcessing) && line.weightKg > availableKg(product)) return "Check kg against available stock.";
+    }
     return null;
   };
   const ready = lines.length > 0 && subtotal > 0 && subtotal <= 99999999.99 && orderDiscountPercent >= 0 && orderDiscountPercent <= 100 && total >= 0 && total <= 99999999.99 && lines.every(line => {
@@ -96,7 +96,7 @@ export default function PointOfSaleTab({ onCompleted, apiPath = "/api/admin/pos"
           orderDiscountPercent,
           items: lines.map(line => {
             const product = products.find(p => p.id === line.productId)!;
-            return { productId: line.productId, discountPercent: line.discountPercent, unitPrice: defaultPrice(product), ...(line.qty !== null ? { qty: line.qty } : {}), ...(weighed(product) ? { weightKg: line.weightKg! } : {}) };
+            return { productId: line.productId, discountPercent: line.discountPercent, unitPrice: defaultPrice(product), ...(product.weightOnly ? {} : { qty: line.qty! }), ...(weighed(product) ? { weightKg: line.weightKg! } : {}) };
           }),
         };
         setPending(payload);
@@ -125,7 +125,7 @@ export default function PointOfSaleTab({ onCompleted, apiPath = "/api/admin/pos"
       <Button type="primary" onClick={() => { setCompleted(null); setLines([]); setOrderDiscountPercent(0); form.resetFields(); void loadProducts(); }}>New sale</Button>
     } />
     {completed.items.map(item => <div key={item.id} style={{ display: "flex", justifyContent: "space-between", gap: 16, padding: "10px 0", borderBottom: "1px solid #eee" }}>
-      <Text>{item.productName} · {Number(item.qty)} packs{item.weightKg != null ? ` · ${Number(item.weightKg)} kg` : ""}</Text><Text strong>{money(item.lineTotal)}</Text>
+      <Text>{item.productName}{Number(item.qty) > 0 ? ` · ${Number(item.qty)} packs` : ""}{item.weightKg != null ? ` · ${Number(item.weightKg)} kg` : ""}</Text><Text strong>{money(item.lineTotal)}</Text>
     </div>)}
     <Paragraph type="secondary" style={{ marginTop: 16 }}>Stock has been deducted. This completed sale is included in Orders and revenue reports.</Paragraph>
   </Card>;
@@ -138,8 +138,8 @@ export default function PointOfSaleTab({ onCompleted, apiPath = "/api/admin/pos"
       <Col xs={24} lg={15}>
         <Card className="pos-products" title={`Products · ${lines.length}`} extra={<Button icon={<ReloadOutlined />} disabled={locked} loading={loading} onClick={loadProducts}>Refresh</Button>}>
           <Select<string | null> showSearch optionFilterProp="label" value={null} aria-label="Add a product" size="large" placeholder="Search and add a product…" style={{ width: "100%", marginBottom: 20 }} loading={loading} disabled={locked || loadError || loading}
-            options={products.filter(p => !lines.some(line => line.productId === p.id)).map(p => ({ value: p.id, label: `${p.name}${p.category ? ` · ${p.category.name}` : ""} · ${stockLabel(p)}${p.isHiddenFromShop ? " · Hidden" : ""}${!p.isActive ? " · Inactive" : ""}${p.isForProcessing ? " · Processing" : ""}` }))}
-            onChange={id => { if (!id) return; const product = products.find(p => p.id === id); setLines(current => [...current, { productId: id, qty: product && weighed(product) ? null : 1, weightKg: null, discountPercent: 0 }]); }}
+            options={products.filter(p => !lines.some(line => line.productId === p.id)).map(p => ({ value: p.id, disabled: p.weightOnly ? availableKg(p) <= 0 : availablePacks(p) <= 0, label: `${p.name}${p.category ? ` · ${p.category.name}` : ""} · ${stockLabel(p)}${p.isHiddenFromShop ? " · Hidden" : ""}${!p.isActive ? " · Inactive" : ""}${p.isForProcessing ? " · Processing" : ""}` }))}
+            onChange={id => { if (!id) return; const product = products.find(p => p.id === id); setLines(current => [...current, { productId: id, qty: product?.weightOnly ? null : 1, weightKg: null, discountPercent: 0 }]); }}
           />
           {loading && !products.length ? <Spin /> : !lines.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={<><strong>Your sale is empty</strong><div>Search above to add your first product.</div></>} />}
           <Space orientation="vertical" style={{ width: "100%" }} size={16}>
@@ -159,12 +159,14 @@ export default function PointOfSaleTab({ onCompleted, apiPath = "/api/admin/pos"
                     </Space>
                   </div>
                   <div className="pos-line-quantity">
-                    <label>Number of packs</label>
-                    <InputNumber aria-label={`Packs sold: ${product.name}`} min={product.isForProcessing ? 0 : 1} max={product.stockQty} precision={0} step={1} value={line.qty} placeholder={weighed(product) ? "Auto from weight" : "Enter packs"} onChange={value => updateLine(product.id, { qty: value })} disabled={locked} style={{ width: "100%" }} />
+                    {!product.weightOnly && <>
+                    <label>Number of complete packs</label>
+                    <InputNumber aria-label={`Packs sold: ${product.name}`} min={1} max={availablePacks(product)} precision={0} step={1} value={line.qty} placeholder="Enter complete packs" onChange={value => updateLine(product.id, { qty: value })} disabled={locked} style={{ width: "100%" }} />
+                    </>}
                     {weighed(product) && <>
-                      <Text type="secondary" className="pos-quantity-help">Leave blank to calculate packs from weight.</Text>
+                      <Text type="secondary" className="pos-quantity-help">{product.weightOnly ? "Sold by kg from the recorded weight balance; no packets." : "Sell complete packets only. Enter their combined weight for pricing."}</Text>
                       <label className="pos-weight-label">Total weight (kg)</label>
-                      <InputNumber aria-label={`Total weight sold in kg: ${product.name}`} min={0.001} max={product.isForProcessing || line.qty === null ? Math.min(999999, availableKg(product)) : 999999} precision={3} step={0.1} value={line.weightKg} onChange={value => updateLine(product.id, { weightKg: value })} disabled={locked} style={{ width: "100%" }} />
+                      <InputNumber aria-label={`Total weight sold in kg: ${product.name}`} min={0.001} max={product.weightOnly || product.isForProcessing ? Math.min(999999, availableKg(product)) : 999999} precision={3} step={0.1} value={line.weightKg} onChange={value => updateLine(product.id, { weightKg: value })} disabled={locked} style={{ width: "100%" }} />
                     </>}
                   </div>
                   <div className="pos-line-discount">
