@@ -1,9 +1,13 @@
 import React, { useEffect, useState } from "react";
-import { Alert, Button, Card, Col, Collapse, Form, Input, InputNumber, Row, Skeleton, Space, Typography, message } from "antd";
+import { Alert, Button, Card, Col, Collapse, Form, Input, InputNumber, Row, Select, Skeleton, Space, Typography, message } from "antd";
 import { api } from "../api/client";
 
 const phoneRules = [{ required: true, message: "Enter a phone number" }, { pattern: /^\+[1-9]\d{7,14}$/, message: "Use international format, e.g. +263790246005" }];
-const types = [{ key: "received", label: "Order received" }, { key: "packed", label: "Order packed" }, { key: "delivered", label: "Order delivered" }] as const;
+const types = [
+  { key: "received", label: "Order received", template: "aca_order_received_new" },
+  { key: "packed", label: "Order packed", template: "aca_order_packed_new" },
+  { key: "delivered", label: "Order delivered", template: "aca_order_delivered_new" },
+] as const;
 type MessageType = typeof types[number]["key"];
 type Settings = { from: string; receivedSid: string; packedSid: string; deliveredSid: string };
 type Result = { contentSid?: string; messageSid?: string; status?: string; errorCode?: number; errorMessage?: string; body?: string; error?: string; variables?: Record<string, string> };
@@ -15,6 +19,7 @@ export default function WhatsAppSettings({ canManage }: { canManage: boolean }) 
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [testType, setTestType] = useState<MessageType>("received");
   const [testing, setTesting] = useState<MessageType | null>(null);
   const [checking, setChecking] = useState<MessageType | null>(null);
   const [credentialsConfigured, setCredentialsConfigured] = useState(false);
@@ -76,19 +81,34 @@ export default function WhatsAppSettings({ canManage }: { canManage: boolean }) 
       </Form>
       {canManage ? <Collapse style={{ marginTop: 16 }} items={[{ key: "tests", label: "Test order WhatsApp messages", children: <>
         <Form form={testForm} layout="vertical" initialValues={{ firstName: "John", surname: "Doe", orderNo: "TEST-1001", total: 45, deliveryAddress: "12 Example Road, Harare" }} disabled={saving || Boolean(testing)}>
-          <Typography.Paragraph type="secondary">Save settings before testing. Received only needs a recipient; packed uses the sample order and total; delivered uses the sample order and delivery address. Tests do not change orders.</Typography.Paragraph>
+          <Typography.Paragraph type="secondary">Choose a message to test. Only the fields used by that message are required. Tests send to the recipient below and do not change orders.</Typography.Paragraph>
+          <Form.Item label="Message to test">
+            <Select value={testType} onChange={setTestType}
+              options={types.map(type => ({ value: type.key, label: type.label }))} />
+          </Form.Item>
+          <Typography.Paragraph type="secondary">
+            Template: {types.find(type => type.key === testType)?.template}<br />
+            Content SID: {saved?.[`${testType}Sid`] || "Not configured"}
+          </Typography.Paragraph>
           <Row gutter={12}>
-            <Col xs={24} sm={12}><Form.Item name="to" label="Test recipient" rules={phoneRules}><Input placeholder="+263…" /></Form.Item></Col>
-            <Col xs={24} sm={12}><Form.Item name="orderNo" label="Order number" rules={[{ required: true, whitespace: true }, { max: 100 }]}><Input maxLength={100} /></Form.Item></Col>
-            <Col xs={12} sm={8}><Form.Item name="firstName" label="First name" rules={[{ required: true, whitespace: true }, { max: 100 }]}><Input maxLength={100} /></Form.Item></Col>
-            <Col xs={12} sm={8}><Form.Item name="surname" label="Surname" rules={[{ required: true, whitespace: true }, { max: 100 }]}><Input maxLength={100} /></Form.Item></Col>
-            <Col xs={24}><Form.Item name="deliveryAddress" label="Delivery address (delivered only)" rules={[{ required: true, whitespace: true }, { max: 1000 }]}><Input.TextArea rows={2} maxLength={1000} /></Form.Item></Col>
-            <Col xs={24} sm={8}><Form.Item name="total" label="Total (USD, packed only)" rules={[{ required: true }]}><InputNumber min={0} max={1000000} precision={2} style={{ width: "100%" }} /></Form.Item></Col>
+            <Col xs={24}><Form.Item name="to" label="Test recipient" rules={phoneRules}><Input placeholder="+263…" /></Form.Item></Col>
+            {testType !== "received" && <>
+              <Col xs={12}><Form.Item name="firstName" label="First name — variable 1" rules={[{ required: true, whitespace: true }, { max: 100 }]}><Input maxLength={100} /></Form.Item></Col>
+              <Col xs={12}><Form.Item name="surname" label="Surname — variable 2" rules={[{ required: true, whitespace: true }, { max: 100 }]}><Input maxLength={100} /></Form.Item></Col>
+              <Col xs={24}><Form.Item name="orderNo" label="Order number — variable 3" rules={[{ required: true, whitespace: true }, { max: 100 }]}><Input maxLength={100} /></Form.Item></Col>
+            </>}
+            {testType === "packed" && <Col xs={24}><Form.Item name="total" label="Total (USD) — variable 4" rules={[{ required: true }]}><InputNumber min={0} max={1000000} precision={2} style={{ width: "100%" }} /></Form.Item></Col>}
+            {testType === "delivered" && <Col xs={24}><Form.Item name="deliveryAddress" label="Delivery address — variable 4" rules={[{ required: true, whitespace: true }, { max: 1000 }]}><Input.TextArea rows={2} maxLength={1000} placeholder="Enter the delivery address or pickup location" /></Form.Item></Col>}
           </Row>
+          {testType === "received" && <Typography.Paragraph type="secondary">The received template has no variables; only the recipient is needed.</Typography.Paragraph>}
         </Form>
         <Space wrap style={{ marginBottom: 12 }}>
-          {types.map(({ key, label }) => <Button key={key} onClick={() => test(key)} loading={testing === key} disabled={!credentialsConfigured || dirty || !saved?.[`${key}Sid`] || saving || Boolean(testing)}>Test {label.toLowerCase()}</Button>)}
+          <Button type="primary" onClick={() => test(testType)} loading={testing === testType}
+            disabled={!credentialsConfigured || dirty || !saved?.[`${testType}Sid`] || saving || Boolean(testing)}>
+            Send test {types.find(type => type.key === testType)?.label.toLowerCase()}
+          </Button>
         </Space>
+        {dirty && <Typography.Paragraph type="secondary">Save WhatsApp settings before sending a test.</Typography.Paragraph>}
         {types.some(({ key }) => !saved?.[`${key}Sid`]) && <Typography.Paragraph type="secondary">Save an approved Content SID for each message to enable its test.</Typography.Paragraph>}
         <Space orientation="vertical" style={{ width: "100%" }}>
           {types.map(({ key, label }) => {
