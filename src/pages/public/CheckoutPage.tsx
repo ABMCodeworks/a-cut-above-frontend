@@ -615,7 +615,7 @@ export default function CheckoutPage() {
 
             <Divider />
 
-            <Form layout="vertical" form={form} onFinish={submit}>
+            <Form layout="vertical" form={form} initialValues={{ whatsAppConsent: true }} onFinish={submit}>
               {isWholesale ? (
                 <Form.Item
                   name="businessName"
